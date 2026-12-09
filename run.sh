@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Runs one job list of this kit inside a Kaggle notebook, K runs at a time, then zips the results.
+#   bash run.sh jobs_A.txt 3
+#   KIT_SMOKE=1 bash run.sh jobs_A.txt 2      # ~10 min check: 2 short runs into runs_smoke/, zip not needed
+# Kaggle stops a notebook after 12 hours, so no new run starts after 10 hours, anything still running is stopped at
+# 11 h 20 min, and the zip is written after that. Runs that already have a DONE file are skipped, so running the same
+# list again (in a new session, with the old results unzipped back) only does what is missing.
+# Result: /kaggle/working/results_<list>.zip with runs/<stage>/<method>/<task>_s<seed>/ (Manaswi's layout).
+set -uo pipefail
+KIT=$(cd "$(dirname "$0")" && pwd)
+LIST=$KIT/$1; K=${2:-3}
+W=${WORK:-/kaggle/working}
+E=$W/rl-oracle-testing/experimentation
+PY=$W/venv/bin/python
+NAME=$(basename "$LIST" .txt)
+DEVICE=${DEVICE:-cuda}
+START=$(date +%s)
+NO_NEW=$((START + ${NO_NEW_AFTER_MIN:-600} * 60))
+HARD=$((START + ${STOP_AFTER_MIN:-680} * 60))
+[ -x "$PY" ] || { echo "[run] $PY not found: run setup.sh first"; exit 1; }
+if [ "$DEVICE" = cuda ] && ! nvidia-smi -L >/dev/null 2>&1; then
+  echo "[run] no GPU: in the notebook's Settings, set Accelerator to GPU T4 x2, then run again"; exit 1
+fi
+
+export PYTHONPATH=$E PYTHONUNBUFFERED=1 PYTHONWARNINGS=ignore MUJOCO_GL=egl PYOPENGL_PLATFORM=egl
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TORCH_NUM_THREADS=1
+cd "$E"
+TODO=$(mktemp)
+grep . "$LIST" > "$TODO"
+EXTRA=()
+if [ -n "${KIT_SMOKE:-}" ]; then
+  head -n "$K" "$TODO" | sed 's#^runs/#runs_smoke/#' > "$TODO.s" && mv "$TODO.s" "$TODO"
+  EXTRA=(num_train_steps=3000 num_seed_steps=500 num_pre_steps=1000 num_interact=500 eval_frequency=1500
+         num_final_eval_episodes=2 max_feedback=60 diag_episodes=2)
+fi
+echo "[run] $NAME: $(wc -l < "$TODO") runs, $K at a time | $(nvidia-smi -L 2>/dev/null | head -n 1) | $(date)"
+
+run() {  # one line of the list: <run_dir> <settings...>
+  local rd=$1; shift
+  mkdir -p "$rd"
+  timeout --signal=INT --kill-after=60 $((HARD - $(date +%s))) \
+    "$PY" -m src.common.core_train "run_dir=$rd" "run_id=$(basename "$rd")" device=$DEVICE "$@" ${EXTRA[@]+"${EXTRA[@]}"} \
+    < /dev/null >> "$rd/stdout.log" 2>&1
+  if [ -f "$rd/DONE" ]; then echo "[run] finished $rd | $(date +%T)"; else echo "[run] NOT finished $rd (see $rd/stdout.log) | $(date +%T)"; fi
+}
+
+for PASS in 1 2; do  # pass 2 retries a run that stopped without DONE, if time allows
+  N=0
+  while read -r RD REST; do
+    [ -f "$RD/DONE" ] && continue
+    while [ "$(jobs -rp | wc -l)" -ge "$K" ]; do wait -n || true; done
+    if [ "$(date +%s)" -ge "$NO_NEW" ]; then echo "[run] 10 hours used: no new runs"; break 2; fi
+    # shellcheck disable=SC2086
+    run "$RD" $REST &
+    N=$((N + 1))
+    echo "[run] pass $PASS started $RD | $(date +%T)"
+    sleep 20
+  done < "$TODO"
+  wait || true
+  [ "$N" -eq 0 ] && break
+done
+wait || true
+
+DONE=$(while read -r RD _; do if [ -f "$RD/DONE" ]; then echo; fi; done < "$TODO" | wc -l)
+echo "[run] $NAME: $DONE of $(wc -l < "$TODO") runs done | $(date)"
+if [ -z "${KIT_SMOKE:-}" ]; then
+  "$PY" -c "import shutil; shutil.make_archive('$W/results_$NAME', 'zip', '$E', 'runs')"
+  echo "[run] saved $W/results_$NAME.zip ($(du -h "$W/results_$NAME.zip" | cut -f1)): download it from the notebook's Output"
+fi
