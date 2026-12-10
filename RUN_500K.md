@@ -61,3 +61,6 @@ Past A100 200k wall times were ~1.9h outcome_sparse, ~3.4h core, ~3.5h RRM-only;
 
 ### Matplotlib backend error on Kaggle
 If an older clone reports `module://matplotlib_inline.backend_inline` as an invalid backend, run `git -C /kaggle/working/kit pull --ff-only`. The updated setup and launcher force `MPLBACKEND=Agg`. Alternatively prefix setup and launch commands with `MPLBACKEND=Agg`.
+
+### RAM guard on Kaggle
+The launcher estimates available RAM including inactive file cache in the container. The smoke test uses a small 4,000-transition replay buffer and a 4 GiB minimum estimated available RAM; full image runs retain the 200,000-transition buffer and require about 18 GiB available (16 GiB budget plus 2 GiB reserve). Passing a smoke test does not guarantee the full run fits. If the full run is refused, use a higher-RAM machine rather than reducing the research replay buffer. Run `free -h` and inspect cgroup memory limits if necessary.

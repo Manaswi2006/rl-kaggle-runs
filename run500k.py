@@ -44,12 +44,21 @@ def available():
     m = next(int(x.split()[1])*1024 for x in P("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))
     for lim,used in [("/sys/fs/cgroup/memory.max","/sys/fs/cgroup/memory.current"),
                      ("/sys/fs/cgroup/memory/memory.limit_in_bytes","/sys/fs/cgroup/memory/memory.usage_in_bytes")]:
-        try: m=min(m,max(0,int(P(lim).read_text())-int(P(used).read_text())))
+        try:
+            limit=int(P(lim).read_text())
+            usage=int(P(used).read_text())
+            # Inactive file cache is ordinarily reclaimable under cgroup pressure.
+            # Bound the estimate by host MemAvailable as well as the cgroup limit.
+            stats=dict(x.split() for x in (P(used).parent/"memory.stat").read_text().splitlines())
+            cache=int(stats.get("total_inactive_file",stats.get("inactive_file","0")))
+            m=min(m,max(0,limit-max(0,usage-cache)))
         except (ValueError,OSError): pass
     return m/2**30
 ram=available()
-cap=min(a.parallel,max(0,int((ram-2)/(16 if heavy else 3))),max(1,len(os.sched_getaffinity(0))//2))
-if cap < 1: sys.exit(f"Insufficient available RAM: {ram:.1f} GiB")
+reserve=1 if a.smoke else 2
+per_run=3 if a.smoke else (16 if heavy else 3)
+cap=min(a.parallel,max(0,int((ram-reserve)/per_run)),max(1,len(os.sched_getaffinity(0))//2))
+if cap < 1: sys.exit(f"Insufficient available RAM: {ram:.1f} GiB; need about {reserve+per_run} GiB for this {'smoke test' if a.smoke else 'full run'}. Use a larger-memory session or free your own unused processes.")
 print(f"[500k] {queue}: {len(lines)} jobs | requested {a.parallel}, using {cap} | RAM available {ram:.1f} GiB",flush=True)
 probe = subprocess.check_output([str(py),"-c","import torch; assert torch.cuda.is_available(); assert torch.__version__.startswith('2.7.1') and torch.version.cuda=='12.8'; x=torch.ones((1,3,16,16),device='cuda'); w=torch.ones((4,3,3,3),device='cuda'); assert torch.nn.functional.conv2d(x,w).sum().item()>0; torch.cuda.synchronize(); print(torch.__version__,torch.cuda.get_device_name(0))"],env=env,text=True).strip()
 print("[500k] CUDA test OK:",probe,flush=True)
@@ -60,7 +69,7 @@ if a.smoke:
     lines=lines[:1]
     for l in lines:
         l[0]=l[0].replace("runs/stage500k/","runs_smoke/stage500k/")
-        overrides=dict(num_train_steps=3000,num_seed_steps=500,num_pre_steps=1000,num_interact=500,eval_frequency=1500,num_final_eval_episodes=2,max_feedback=60,diag_episodes=2)
+        overrides=dict(num_train_steps=3000,replay_buffer_capacity=4000,num_seed_steps=500,num_pre_steps=1000,num_interact=500,eval_frequency=1500,num_final_eval_episodes=2,max_feedback=60,diag_episodes=2)
         l[1:]=[x for x in l[1:] if x.split("=")[0] not in overrides]+[f"{k}={v}" for k,v in overrides.items()]
     cap=1
 def done(l):
@@ -121,7 +130,7 @@ try:
                 pending.clear();break
             # Do not start a new heavy process if the live RAM budget has collapsed.
             # Existing processes grow over time; cap was computed before the first launch.
-            if available() < (3 if heavy else 2):
+            if available() < (3 if heavy and not a.smoke else 2):
                 if not running: pending.clear()
                 break
             l=pending.pop(0); rd=exp/l[0];rd.mkdir(parents=True,exist_ok=True)
