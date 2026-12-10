@@ -12,7 +12,7 @@ First wave (P1): Kaggle1 core Button s0; Kaggle2 outcome Button s0; Kaggle3 core
 
 ## Kaggle (each authorized session)
 
-Enable GPU and Internet. Choose the same accelerator type for the four notebooks where possible, preferably P100 or T4 x2 if available. One image-based job per session initially because each can use ~14–16 GiB system RAM. The second T4 is not automatically used. Do not bypass account quotas/concurrency restrictions.
+Enable GPU and Internet. Choose the same accelerator type for the four notebooks where possible, preferably T4 x2 if available (older P100 may not be supported by the chosen PyTorch build). One image-based job per session initially because each can use ~14–16 GiB system RAM. The second T4 is not automatically used. Do not bypass account quotas/concurrency restrictions.
 
 Cell 1:
 ```python
@@ -30,7 +30,7 @@ Cell 4 (run only after smoke succeeds):
 ```python
 !python3 /kaggle/working/kit/run500k.py p1_kaggle1 --gpu 0 --parallel 1 --limit 1 --minutes 600
 ```
-Use Save Version / Save & Run All for a persistent batch session where available. Setup and smoke consume session time, so reduce --minutes if needed. Download /kaggle/working/rl500k/results500k_p1_kaggle1.zip from notebook output. For the next session restore the completed run folders from that ZIP into /kaggle/working/rl500k/rl-oracle-testing/experimentation (e.g. unzip with -d), then rerun the same queue; completed 500k runs are skipped. Incomplete runs restart at step 0. The queue exports on completion and on its internal time limit; Kaggle can still terminate the session before export. No guarantee of 500k finishing within a session. Do not treat periodic evaluations or a successful notebook exit as completed 500k runs. Check DONE and result.json.
+Use Save Version / Save & Run All for a persistent batch session where available. Setup and smoke consume session time, so reduce --minutes if needed. If the clone already exists, use git -C /kaggle/working/kit pull --ff-only instead. Download /kaggle/working/rl500k/results500k_p1_kaggle1.zip from notebook output. For the next session restore the completed run folders from that ZIP into /kaggle/working/rl500k/rl-oracle-testing/experimentation (e.g. unzip with -d), then rerun the same queue; completed 500k runs are skipped. Incomplete runs restart at step 0. The queue exports on completion and on its internal time limit; Kaggle can still terminate the session before export. No guarantee of 500k finishing within a session. Do not treat periodic evaluations or a successful notebook exit as completed 500k runs. Check DONE and result.json.
 
 ## SSH server
 
