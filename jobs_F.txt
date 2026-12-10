@@ -1,2 +1,0 @@
-runs/stage2/rlf_disagreement/peg_s1 env=metaworld_peg-insert-side-v2 seed=1 method=rlf rlf.selector=disagreement rlf.extra_capacity=125 rlf.Q=5 rlf.Qpos=2
-runs/stage2/rlf_disagreement/peg_s2 env=metaworld_peg-insert-side-v2 seed=2 method=rlf rlf.selector=disagreement rlf.extra_capacity=125 rlf.Q=5 rlf.Qpos=2

@@ -1,29 +1,33 @@
 #!/usr/bin/env bash
-# Runs one job list of this kit inside a Kaggle notebook, K runs at a time, then zips the results.
+# Runs one job list of this kit, K runs at a time, then zips the results. On Kaggle or on your own NVIDIA GPU machine.
 #   bash run.sh jobs_A.txt 3
-#   bash run.sh jobs_D.txt 1                  # D, E, F store camera images (~14 GB of memory each): one at a time
+#   bash run.sh jobs_dial_peg.txt 4           # own GPU: these store camera images (~14 GB of memory each)
 #   KIT_SMOKE=1 bash run.sh jobs_A.txt 2      # ~10 min check: 2 short runs into runs_smoke/, zip not needed
-# Kaggle stops a notebook after 12 hours, so no new run starts after 10 hours or when the longest finished run would
-# not fit in the time left, anything still running is stopped at 11 h 20 min, and the zip is written after that. Runs that already have a DONE file are skipped, so running the same
+# Kaggle stops a notebook after 12 hours, so there no new run starts after 10 hours or when the longest finished run
+# would not fit in the time left, anything still running is stopped at 11 h 20 min, and the zip is written after
+# that. Elsewhere there is no time limit. Lists that store images never run more at once than memory (16 GB per run)
+# and CPU cores (2 per run) allow. Runs that already have a DONE file are skipped, so running the same
 # list again (in a new session, with the old results unzipped back) only does what is missing.
 # Result: /kaggle/working/results_<list>.zip with runs/<stage>/<method>/<task>_s<seed>/ (Manaswi's layout).
 set -uo pipefail
 KIT=$(cd "$(dirname "$0")" && pwd)
 LIST=$KIT/$1; K=${2:-3}
-W=${WORK:-/kaggle/working}
+if [ -d /kaggle/working ]; then W=${WORK:-/kaggle/working}; LIMITS=(600 680)
+else W=${WORK:-$(dirname "$KIT")}; LIMITS=(10000000 10000000); fi  # no time limit off Kaggle
 E=$W/rl-oracle-testing/experimentation
 PY=$W/venv/bin/python
 NAME=$(basename "$LIST" .txt)
 DEVICE=${DEVICE:-cuda}
 START=$(date +%s)
-NO_NEW=$((START + ${NO_NEW_AFTER_MIN:-600} * 60))
-HARD=$((START + ${STOP_AFTER_MIN:-680} * 60))
+NO_NEW=$((START + ${NO_NEW_AFTER_MIN:-${LIMITS[0]}} * 60))
+HARD=$((START + ${STOP_AFTER_MIN:-${LIMITS[1]}} * 60))
 [ -x "$PY" ] || { echo "[run] $PY not found: run setup.sh first"; exit 1; }
 if [ "$DEVICE" = cuda ] && ! nvidia-smi -L >/dev/null 2>&1; then
-  echo "[run] no GPU: in the notebook's Settings, set Accelerator to GPU T4 x2, then run again"; exit 1
+  echo "[run] no GPU: on Kaggle set Settings > Accelerator to GPU T4 x2; elsewhere check that nvidia-smi works"; exit 1
 fi
 
-export PYTHONPATH=$E PYTHONUNBUFFERED=1 PYTHONWARNINGS=ignore MUJOCO_GL=egl PYOPENGL_PLATFORM=egl
+MUJOCO_GL=${MUJOCO_GL:-egl}  # egl draws on the GPU; osmesa (needs libosmesa6) draws on the CPU if egl fails
+export PYTHONPATH=$E PYTHONUNBUFFERED=1 PYTHONWARNINGS=ignore MUJOCO_GL PYOPENGL_PLATFORM=$MUJOCO_GL
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TORCH_NUM_THREADS=1
 cd "$E"
 TODO=$(mktemp)
@@ -35,10 +39,11 @@ if [ -n "${KIT_SMOKE:-}" ]; then
          num_final_eval_episodes=2 max_feedback=60 diag_episodes=2)
 fi
 if [ -z "${KIT_SMOKE:-}" ] && grep -qvE 'method=env_(dense|sparse)( |$)' "$TODO"; then
-  MEM=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
-  CAP=$((MEM / 16)); [ "$CAP" -ge 1 ] || CAP=1
+  MEM=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo); CPUS=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)
+  CAP=$((MEM / 16)); [ $((CPUS / 2)) -lt "$CAP" ] && CAP=$((CPUS / 2)); [ "$CAP" -ge 1 ] || CAP=1
   if [ "$K" -gt "$CAP" ]; then
-    echo "[run] these runs store camera images (~14 GB of memory each): $K at a time does not fit in $MEM GB, using $CAP"
+    echo "[run] these runs store camera images (~14 GB of memory and 2 CPU cores each): $K at a time does not fit in" \
+         "$MEM GB / $CPUS cores, using $CAP"
     K=$CAP
   fi
 fi
@@ -83,5 +88,5 @@ DONE=$(while read -r RD _; do if [ -f "$RD/DONE" ]; then echo; fi; done < "$TODO
 echo "[run] $NAME: $DONE of $(wc -l < "$TODO") runs done | $(date)"
 if [ -z "${KIT_SMOKE:-}" ]; then
   "$PY" -c "import shutil; shutil.make_archive('$W/results_$NAME', 'zip', '$E', 'runs')"
-  echo "[run] saved $W/results_$NAME.zip ($(du -h "$W/results_$NAME.zip" | cut -f1)): download it from the notebook's Output"
+  echo "[run] saved $W/results_$NAME.zip ($(du -h "$W/results_$NAME.zip" | cut -f1)) (on Kaggle: download it from the notebook's Output)"
 fi
