@@ -1,5 +1,7 @@
 # Kaggle runs: 18 training runs for Manaswi's study
 
+**New: 500k matched training-budget study** — see [RUN_500K.md](RUN_500K.md) for four Kaggle queues and the two server-GPU queues. The 200k instructions below are unchanged.
+
 You will run 18 short robot-training experiments on Kaggle's free GPUs and send back 3 zip files. You do not need to
 install anything on your own computer or understand the code. Everything happens in a web browser on kaggle.com.
 
