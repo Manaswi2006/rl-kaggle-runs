@@ -5,6 +5,8 @@
 #   bash setup.sh
 # Everything goes into /kaggle/working on Kaggle, elsewhere into the folder that holds this kit (or $WORK).
 set -euo pipefail
+# Kaggle exports an inline backend unavailable in the isolated venv.
+export MPLBACKEND=Agg
 KIT=$(cd "$(dirname "$0")" && pwd)
 if [ -d /kaggle/working ]; then W=${WORK:-/kaggle/working/rl500k}; else W=${WORK:-$HOME/rl500k}; fi
 mkdir -p "$W"

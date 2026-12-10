@@ -36,6 +36,8 @@ env.update(CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.gpu),
            PYTHONPATH=str(exp), PYTHONUNBUFFERED="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", TORCH_NUM_THREADS="1")
 env.setdefault("MUJOCO_GL","egl")
 env["PYOPENGL_PLATFORM"]=env["MUJOCO_GL"]
+# Headless training: ignore the notebook-only Matplotlib backend.
+env["MPLBACKEND"]="Agg"
 if env["MUJOCO_GL"]=="egl":
     env["MUJOCO_EGL_DEVICE_ID"]=str(a.gpu if a.egl_device is None else a.egl_device)
 def available():

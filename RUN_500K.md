@@ -58,3 +58,6 @@ Run P2 by replacing p1 with p2 in the relevant queue names after P1. Result ZIPs
 
 ## Timing and caveats
 Past A100 200k wall times were ~1.9h outcome_sparse, ~3.4h core, ~3.5h RRM-only; they are not benchmarks for Kaggle/Blackwell. Linear estimates at 500k are ~5h, ~8.5h, ~9h; real speed and concurrent scheduling vary. Kaggle limits and quota can prevent completion; report incomplete runs separately. Use the periodic `sps` log after 10k steps to estimate remaining time. The existing training code has no full-state checkpoint resume. The launch scripts were reviewed statically; smoke-test on each hardware type before relying on them.
+
+### Matplotlib backend error on Kaggle
+If an older clone reports `module://matplotlib_inline.backend_inline` as an invalid backend, run `git -C /kaggle/working/kit pull --ff-only`. The updated setup and launcher force `MPLBACKEND=Agg`. Alternatively prefix setup and launch commands with `MPLBACKEND=Agg`.
